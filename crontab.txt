@@ -1,0 +1,10 @@
+# Atualiza filmes do TMDB todo dia às 6h
+0 6 * * * /usr/local/bin/python /app/bots/bot_scraper.py >> /var/log/cron.log 2>&1
+
+# Roda curadoria logo após o scraper
+5 6 * * * /usr/local/bin/python /app/bots/bot_curadoria.py >> /var/log/cron.log 2>&1
+
+# Monitor verifica novidades a cada 2 horas
+0 */2 * * * /usr/local/bin/python /app/bots/bot_monitor.py >> /var/log/cron.log 2>&1
+
+# Linha em branco obrigatória no final do crontab
