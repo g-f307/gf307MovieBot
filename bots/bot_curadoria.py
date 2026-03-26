@@ -34,7 +34,6 @@ def selecionar_filme(filmes: list, excluir_vistos: list) -> dict | None:
         return None
 
     # Ordena por nota e pega os top 10 para sortear
-    # Isso evita sempre sugerir o mesmo filme mas mantém qualidade
     top = sorted(disponiveis, key=lambda x: x["nota"], reverse=True)[:10]
     return random.choice(top)
 
@@ -96,7 +95,7 @@ def gerar_curadoria(perfil_solicitado: str = None) -> dict | None:
 
     salvar_historico(historico)
 
-    print(f"[curadoria] Filme selecionado: {filme['titulo']} ({filme['nota']}) — perfil: {perfil_escolhido}")
+    print(f"[curadoria] Filme selecionado: {filme['titulo']} ({filme.get('ano', 'N/A')}) — perfil: {perfil_escolhido}")
     return filme
 
 
@@ -104,6 +103,6 @@ if __name__ == "__main__":
     print(f"[curadoria] Iniciando — {datetime.now()}")
     filme = gerar_curadoria()
     if filme:
-        print(f"[curadoria] Sugestão do dia: {filme['titulo']} | Nota: {filme['nota']} | Votos: {filme['votos']}")
+        print(f"[curadoria] Sugestão do dia: {filme['titulo']} ({filme.get('ano', 'N/A')}) | Origem: {filme.get('nacionalidade', 'N/A')}")
     else:
         print("[curadoria] Nenhum filme disponível para sugestão.")

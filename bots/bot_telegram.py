@@ -14,7 +14,6 @@ from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
-    PollAnswerHandler,
 )
 
 from bot_curadoria import gerar_curadoria
@@ -49,14 +48,27 @@ estado_usuarios = {}
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def formatar_filme(filme: dict) -> str:
-    return (
-        f"🎬 *{filme['titulo']}*\n"
-        f"⭐ Nota: {filme['nota']:.1f} | 🗳 Votos: {filme['votos']}\n"
-        f"🎭 Gênero: {filme['genero']}\n"
-        f"📌 _{filme['descricao_perfil']}_\n\n"
-        f"🔗 [Ver no TMDB]({filme['url']})"
-    )
+def formatar_legenda_filme(filme: dict) -> str:
+    linhas = [
+        f"🎬 *{filme['titulo']}* ({filme.get('ano', 'N/A')})",
+        f"⭐ Nota: {filme['nota']:.1f} | 🗳 Votos: {filme['votos']}",
+        f"🌍 Origem: {filme.get('nacionalidade', 'N/A')}",
+        f"🎭 Gênero: {filme['genero']}",
+    ]
+    
+    streaming = filme.get('streaming', [])
+    if streaming:
+        linhas.append(f"📺 Onde assistir: {', '.join(streaming)}")
+        
+    linhas.append(f"\n📌 _{filme['descricao_perfil']}_\n")
+    
+    sinopse = filme.get('sinopse', '')
+    if sinopse:
+        linhas.append(f"📝 *Sinopse:* {sinopse}\n")
+        
+    linhas.append(f"🔗 [Ver no TMDB]({filme['url']})")
+    
+    return "\n".join(linhas)
 
 
 def teclado_perfis() -> InlineKeyboardMarkup:
@@ -113,6 +125,28 @@ async def sugestao(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def enviar_filme(chat_id: int, filme: dict, context: ContextTypes.DEFAULT_TYPE):
+    """Helper para enviar o filme com poster (se existir) e legenda formatada."""
+    legenda = formatar_legenda_filme(filme)
+    
+    if filme.get("poster"):
+        await context.bot.send_photo(
+            chat_id=chat_id,
+            photo=filme["poster"],
+            caption=legenda,
+            parse_mode="Markdown",
+            reply_markup=teclado_pos_sugestao()
+        )
+    else:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=legenda,
+            parse_mode="Markdown",
+            disable_web_page_preview=False,
+            reply_markup=teclado_pos_sugestao()
+        )
+
+
 async def ultimo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not CURADORIA_PATH.exists():
         await update.message.reply_text("Nenhuma sugestão gerada ainda. Use /sugestao.")
@@ -126,12 +160,7 @@ async def ultimo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Nenhuma sugestão gerada ainda. Use /sugestao.")
         return
 
-    await update.message.reply_text(
-        formatar_filme(filme),
-        parse_mode="Markdown",
-        disable_web_page_preview=False,
-        reply_markup=teclado_pos_sugestao(),
-    )
+    await enviar_filme(update.effective_chat.id, filme, context)
 
 
 async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -140,6 +169,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user_id = query.from_user.id
     data = query.data
+    chat_id = update.effective_chat.id
 
     # ── Seleção de perfil ──
     if data.startswith("perfil:"):
@@ -157,7 +187,8 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         estado = estado_usuarios.get(user_id, {})
         perfil = estado.get("perfil", "aleatorio")
 
-        await query.edit_message_text("🔎 Buscando sugestão...")
+        # Altera a mensagem do menu em vez de sobrescrevê-la com o filme
+        await query.edit_message_text("🔎 Buscando a sugestão perfeita...")
 
         # Ajusta perfil com base na popularidade
         perfil_final = None if perfil == "aleatorio" else perfil
@@ -175,12 +206,11 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if popularidade == "famoso":
             filme["descricao_perfil"] = "Mais conhecido dentro do nicho"
 
-        await query.edit_message_text(
-            formatar_filme(filme),
-            parse_mode="Markdown",
-            disable_web_page_preview=False,
-            reply_markup=teclado_pos_sugestao(),
-        )
+        # Edita a mensagem de loading para um texto final
+        await query.edit_message_text("🍿 Aqui está sua sugestão:")
+
+        # Envia o filme numa nova mensagem (com foto se possível)
+        await enviar_filme(chat_id, filme, context)
 
         # Limpa estado do usuário
         estado_usuarios.pop(user_id, None)
@@ -190,13 +220,16 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         acao = data.split(":")[1]
 
         if acao == "outra":
-            await query.edit_message_text(
-                "Qual gênero você prefere?",
+            # Em vez de editar o poster antigo, enviamos uma nova mensagem de menu
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="Qual gênero você prefere agora?",
                 reply_markup=teclado_perfis(),
             )
         elif acao == "menu":
-            await query.edit_message_text(
-                "Use /sugestao para uma nova sugestão ou /ajuda para ver os comandos."
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="Use /sugestao para uma nova sugestão ou /ajuda para ver os comandos."
             )
 
 
