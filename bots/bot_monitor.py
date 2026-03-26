@@ -11,8 +11,11 @@ load_dotenv()
 
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-DATA_PATH = Path("/app/data/filmes.json")
-MONITOR_PATH = Path("/app/data/monitor.json")
+
+# Uniformizado para funcionar bem tanto localmente quanto no Docker
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_PATH = Path(os.getenv("DATA_PATH", str(BASE_DIR / "data" / "filmes.json")))
+MONITOR_PATH = Path(os.getenv("MONITOR_PATH", str(BASE_DIR / "data" / "monitor.json")))
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -96,8 +99,10 @@ def montar_alerta(novidades: dict, dados_atuais: dict) -> str | None:
         for url in urls_novas[:3]:  # Máximo 3 por perfil para não estourar o limite
             filme = filmes_por_url.get(url)
             if filme:
+                # Agora o alerta inclui o ano recém-adicionado
+                ano = filme.get('ano', 'N/A')
                 linhas.append(
-                    f"• {filme['titulo']} — ⭐ {filme['nota']:.1f} ({filme['votos']} votos)"
+                    f"• {filme['titulo']} ({ano}) — ⭐ {filme['nota']:.1f} ({filme['votos']} votos)"
                 )
                 total += 1
 
