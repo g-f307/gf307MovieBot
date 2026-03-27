@@ -17,6 +17,17 @@ TMDB_API_URL = "https://api.themoviedb.org/3"
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = Path(os.getenv("DATA_PATH", str(BASE_DIR / "data" / "filmes.json")))
 
+# Perfis simplificados e com mais gêneros
+PERFIS = {
+    "acao": {"genero_id": 28, "genero_nome": "Ação"},
+    "comedia": {"genero_id": 35, "genero_nome": "Comédia"},
+    "drama": {"genero_id": 18, "genero_nome": "Drama"},
+    "terror": {"genero_id": 27, "genero_nome": "Terror"},
+    "scifi": {"genero_id": 878, "genero_nome": "Ficção Científica"},
+    "romance": {"genero_id": 10749, "genero_nome": "Romance"},
+    "suspense": {"genero_id": 53, "genero_nome": "Suspense"},
+}
+
 PAISES_PT = {
     "United States of America": "Estados Unidos",
     "United Kingdom": "Reino Unido",
@@ -41,42 +52,6 @@ PAISES_PT = {
     "India": "Índia",
 }
 
-PERFIS = {
-    "terror_underground": {
-        "genero_id": 27,
-        "genero_nome": "Terror",
-        "nota_minima": 7.0,      # Terror 7.0+ com muitos votos é garantia de qualidade (ex: A24)
-        "votos_minimos": 800,    # Elimina o terror amador/trash
-        "votos_maximos": 6000,   # Corta os mega sucessos como Invocação do Mal
-        "descricao": "Terror aclamado pela crítica e prestigiado",
-    },
-    "drama_europeu": {
-        "genero_id": 18,
-        "genero_nome": "Drama",
-        "nota_minima": 7.6,      # Régua altíssima (nível festival)
-        "votos_minimos": 1000,
-        "votos_maximos": 7000,
-        "descricao": "Drama cult com status de obra-prima",
-    },
-    "scifi_cult": {
-        "genero_id": 878,
-        "genero_nome": "Ficção Científica",
-        "nota_minima": 7.4,
-        "votos_minimos": 1000,
-        "votos_maximos": 7000,
-        "descricao": "Sci-fi inteligente, cultuado e aclamado",
-    },
-    "comedia_indie": {
-        "genero_id": 35,
-        "genero_nome": "Comédia",
-        "nota_minima": 7.3,
-        "votos_minimos": 800,
-        "votos_maximos": 5000,
-        "descricao": "Comédia independente brilhante e fora do radar",
-    },
-}
-
-
 # ── API REST: busca IDs filtrados ─────────────────────────────────────────────
 
 def buscar_ids_por_perfil(perfil: dict) -> list:
@@ -84,13 +59,14 @@ def buscar_ids_por_perfil(perfil: dict) -> list:
         "api_key": TMDB_API_KEY,
         "language": "pt-BR",
         "with_genres": perfil["genero_id"],
-        "vote_average.gte": perfil["nota_minima"],
-        "vote_count.gte": perfil["votos_minimos"],
-        "vote_count.lte": perfil["votos_maximos"],
+        # Régua de qualidade padrão para todos os gêneros:
+        "vote_average.gte": 7.2,
+        "vote_count.gte": 800,
+        "vote_count.lte": 7000,
         "sort_by": "vote_average.desc",
         "without_genres": "16,10751,10770",  # Exclui animação, família e filmes de TV
-        "with_original_language": "en|pt|fr|de|it|es|ja|ko",  # Idiomas relevantes
-        "with_runtime.gte": 90,
+        "with_original_language": "en|pt|fr|de|it|es|ja|ko",
+        "with_runtime.gte": 90, # Apenas longas-metragens
         "page": 1,
     }
 
@@ -103,7 +79,7 @@ def buscar_ids_por_perfil(perfil: dict) -> list:
         response.raise_for_status()
         data = response.json()
         filmes = data.get("results", [])
-        print(f"[scraper] API retornou {len(filmes)} filmes para o perfil")
+        print(f"[scraper] API retornou {len(filmes)} filmes para {perfil['genero_nome']}")
         return filmes
     except requests.RequestException as e:
         print(f"[scraper] Erro na API REST: {e}")
@@ -112,7 +88,7 @@ def buscar_ids_por_perfil(perfil: dict) -> list:
 
 # ── Playwright: extrai detalhes de cada filme ─────────────────────────────────
 
-def extrair_detalhes(page, filme_api: dict, perfil: dict, chave_perfil: str) -> dict | None:
+def extrair_detalhes(page, filme_api: dict, chave_perfil: str, nome_genero: str) -> dict | None:
     filme_id = filme_api.get("id")
     url_filme = f"{TMDB_BASE_URL}/movie/{filme_id}"
 
@@ -121,32 +97,38 @@ def extrair_detalhes(page, filme_api: dict, perfil: dict, chave_perfil: str) -> 
         page.goto(url_filme, wait_until="networkidle", timeout=60000)
         time.sleep(2)
 
-        # ── Título ──
         titulo_el = page.query_selector("h2.title a, div.title h2 a, h2 a")
         titulo = titulo_el.inner_text().strip() if titulo_el else filme_api.get("title", "")
 
-        # ── Sinopse ──
         sinopse_el = page.query_selector("div.overview p, p.overview")
         sinopse = sinopse_el.inner_text().strip() if sinopse_el else filme_api.get("overview", "")
-        if len(sinopse) > 300:
-            sinopse = sinopse[:297] + "..."
+        if len(sinopse) > 700:
+            sinopse = sinopse[:697] + "..."
 
-        # ── Ano — usa diretamente o dado da API que é confiável ──
         data_str = filme_api.get("release_date", "")
         ano = data_str[:4] if data_str else "N/A"
 
-        # ── Nacionalidade via API de detalhes com tradução ──
+        # ── Nacionalidade, Diretor e Duração via API de detalhes ──
         nacionalidade = "N/A"
+        diretor = "Desconhecido"
+        duracao = 0
         try:
+            # Usando append_to_response para pegar equipe técnica (credits) numa requisição só
             resp = requests.get(
                 f"{TMDB_API_URL}/movie/{filme_id}",
-                params={"api_key": TMDB_API_KEY, "language": "pt-BR"},
+                params={"api_key": TMDB_API_KEY, "language": "pt-BR", "append_to_response": "credits"},
                 timeout=10,
             )
             detalhes_api = resp.json()
+            
             paises = detalhes_api.get("production_countries", [])
             if paises:
                 nacionalidade = ", ".join([PAISES_PT.get(p["name"], p["name"]) for p in paises[:2]])
+                
+            equipe = detalhes_api.get("credits", {}).get("crew", [])
+            diretor = next((c["name"] for c in equipe if c["job"] == "Director"), "Desconhecido")
+            
+            duracao = detalhes_api.get("runtime", 0)
         except Exception:
             pass
 
@@ -165,7 +147,6 @@ def extrair_detalhes(page, filme_api: dict, perfil: dict, chave_perfil: str) -> 
         except Exception:
             pass
 
-        # ── Poster ──
         poster = ""
         poster_path = filme_api.get("poster_path", "")
         if poster_path:
@@ -176,6 +157,8 @@ def extrair_detalhes(page, filme_api: dict, perfil: dict, chave_perfil: str) -> 
             "titulo": titulo,
             "sinopse": sinopse,
             "ano": ano,
+            "duracao": duracao,
+            "diretor": diretor,
             "nacionalidade": nacionalidade,
             "streaming": streaming,
             "nota": round(filme_api.get("vote_average", 0.0), 1),
@@ -183,8 +166,7 @@ def extrair_detalhes(page, filme_api: dict, perfil: dict, chave_perfil: str) -> 
             "url": url_filme,
             "poster": poster,
             "perfil": chave_perfil,
-            "genero": perfil["genero_nome"],
-            "descricao_perfil": perfil["descricao"],
+            "genero": nome_genero,
         }
 
     except Exception as e:
@@ -214,14 +196,14 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            headless=True,  # headless=False para demonstração — True no Docker
+            headless=True,
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         page = browser.new_page()
         page.set_extra_http_headers({"Accept-Language": "pt-BR,pt;q=0.9"})
 
         for chave, perfil in PERFIS.items():
-            print(f"\n[scraper] ── Perfil: {chave} ──")
+            print(f"\n[scraper] ── Gênero: {perfil['genero_nome']} ──")
             filmes_api = buscar_ids_por_perfil(perfil)
 
             if not filmes_api:
@@ -229,19 +211,12 @@ def main():
                 continue
 
             filmes_detalhados = []
-            # Limita a 10 filmes por perfil para não demorar demais
-            for filme_api in filmes_api[:10]:
-                detalhes = extrair_detalhes(page, filme_api, perfil, chave)
+            # Aumentei para 15 filmes por gênero para termos mais opções nos filtros do bot!
+            for filme_api in filmes_api[:15]:
+                detalhes = extrair_detalhes(page, filme_api, chave, perfil["genero_nome"])
                 if detalhes:
                     filmes_detalhados.append(detalhes)
                 time.sleep(2)
-
-            # Filtra especiais de TV disfarçados de filme
-            TITULOS_EXCLUIR = ["doctor who", "strictly come dancing"]
-            filmes_detalhados = [
-                f for f in filmes_detalhados
-                if not any(ex in f["titulo"].lower() for ex in TITULOS_EXCLUIR)
-            ]
 
             todos_filmes[chave] = filmes_detalhados
             print(f"[scraper] {len(filmes_detalhados)} filmes detalhados para '{chave}'")
@@ -254,7 +229,7 @@ def main():
         "perfis": todos_filmes,
     }
     
-    # Remove filmes duplicados entre perfis (mantém no primeiro perfil encontrado)
+    # Deduplicação
     ids_vistos = set()
     for chave in todos_filmes:
         unicos = []
@@ -263,6 +238,7 @@ def main():
                 ids_vistos.add(filme["id"])
                 unicos.append(filme)
         todos_filmes[chave] = unicos
+        
     print(f"[scraper] Deduplicação concluída — {len(ids_vistos)} filmes únicos no total")
     salvar(payload)
     print(f"\n[scraper] Coleta finalizada — {datetime.now()}")
