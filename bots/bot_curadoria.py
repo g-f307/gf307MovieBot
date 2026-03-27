@@ -15,33 +15,14 @@ CURADORIA_PATH = Path(os.getenv("CURADORIA_PATH", str(BASE_DIR / "data" / "curad
 
 def carregar_filmes() -> dict:
     if not DATA_PATH.exists():
-        print("[curadoria] filmes.json não encontrado. Rode o bot_scraper primeiro.")
         return {}
-
     with open(DATA_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
-
-
-def selecionar_filme(filmes: list, excluir_vistos: list) -> dict | None:
-    # Filtra filmes já sugeridos anteriormente
-    disponiveis = [f for f in filmes if f["url"] not in excluir_vistos]
-
-    if not disponiveis:
-        print("[curadoria] Todos os filmes do perfil já foram sugeridos. Resetando histórico.")
-        disponiveis = filmes
-
-    if not disponiveis:
-        return None
-
-    # Ordena por nota e pega os top 10 para sortear
-    top = sorted(disponiveis, key=lambda x: x["nota"], reverse=True)[:10]
-    return random.choice(top)
 
 
 def carregar_historico() -> dict:
     if not CURADORIA_PATH.exists():
         return {"historico": [], "ultima_curadoria": None, "por_perfil": {}}
-
     with open(CURADORIA_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -51,58 +32,75 @@ def salvar_historico(historico: dict):
         json.dump(historico, f, ensure_ascii=False, indent=2)
 
 
-def gerar_curadoria(perfil_solicitado: str = None) -> dict | None:
+def gerar_curadoria(genero: str = None, epoca: str = None, estilo: str = None) -> dict | None:
     dados = carregar_filmes()
-    if not dados:
+    if not dados or not dados.get("perfis"):
         return None
 
     historico = carregar_historico()
     vistos = historico.get("historico", [])
     por_perfil = historico.get("por_perfil", {})
 
-    perfis_disponiveis = list(dados.get("perfis", {}).keys())
-    if not perfis_disponiveis:
-        print("[curadoria] Nenhum perfil encontrado nos dados.")
-        return None
-
-    # Usa o perfil solicitado ou rotaciona automaticamente
-    if perfil_solicitado and perfil_solicitado in perfis_disponiveis:
-        perfil_escolhido = perfil_solicitado
+    # ── 1. Filtro de Gênero ──
+    if genero and genero in dados["perfis"]:
+        perfil_escolhido = genero
     else:
-        # Rotação: escolhe o perfil com menos sugestões recentes
-        perfil_escolhido = min(
-            perfis_disponiveis,
-            key=lambda p: por_perfil.get(p, 0)
-        )
-
-    filmes_do_perfil = dados["perfis"].get(perfil_escolhido, [])
-    if not filmes_do_perfil:
-        print(f"[curadoria] Nenhum filme encontrado para o perfil '{perfil_escolhido}'.")
+        perfil_escolhido = random.choice(list(dados["perfis"].keys()))
+        
+    filmes_base = dados["perfis"].get(perfil_escolhido, [])
+    if not filmes_base:
         return None
 
-    filme = selecionar_filme(filmes_do_perfil, vistos)
-    if not filme:
-        return None
+    # ── 2. Filtro de Época ──
+    filmes_filtrados = []
+    if epoca and epoca != "qualquer":
+        for f in filmes_base:
+            ano = int(f.get("ano", 0)) if str(f.get("ano", "")).isdigit() else 0
+            if epoca == "classico" and 0 < ano < 2000:
+                filmes_filtrados.append(f)
+            elif epoca == "anos2000" and 2000 <= ano <= 2019:
+                filmes_filtrados.append(f)
+            elif epoca == "lancamento" and ano >= 2020:
+                filmes_filtrados.append(f)
 
-    # Atualiza histórico
+    # Fallback: Se o filtro for muito restrito e não achar nada, ignora a época
+    if not filmes_filtrados:
+        filmes_filtrados = filmes_base
+
+    # Remove filmes já sugeridos
+    disponiveis = [f for f in filmes_filtrados if f["url"] not in vistos]
+    if not disponiveis:
+        disponiveis = filmes_filtrados  # Reseta se já viu todo o catálogo
+
+    # ── 3. Filtro de Estilo ──
+    if estilo == "aclamado":
+        # Traz os filmes com mais votos para o topo
+        disponiveis.sort(key=lambda x: x.get("votos", 0), reverse=True)
+    elif estilo == "lado_b":
+        # Traz os filmes mais obscuros (menos votos) para o topo
+        disponiveis.sort(key=lambda x: x.get("votos", 0))
+    else:
+        random.shuffle(disponiveis)
+
+    # Pega entre os top 5 da ordenação e escolhe um aleatório para manter a surpresa
+    top_opcoes = disponiveis[:5]
+    if not top_opcoes:
+        return None
+        
+    filme = random.choice(top_opcoes)
+
+    # ── Atualiza Histórico ──
     vistos.append(filme["url"])
     por_perfil[perfil_escolhido] = por_perfil.get(perfil_escolhido, 0) + 1
 
-    historico["historico"] = vistos[-100:]  # Mantém só os últimos 100
+    historico["historico"] = vistos[-100:]  # Guarda apenas os últimos 100
     historico["por_perfil"] = por_perfil
     historico["ultima_curadoria"] = datetime.now().isoformat()
     historico["ultimo_filme"] = filme
 
     salvar_historico(historico)
-
-    print(f"[curadoria] Filme selecionado: {filme['titulo']} ({filme.get('ano', 'N/A')}) — perfil: {perfil_escolhido}")
     return filme
 
-
 if __name__ == "__main__":
-    print(f"[curadoria] Iniciando — {datetime.now()}")
-    filme = gerar_curadoria()
-    if filme:
-        print(f"[curadoria] Sugestão do dia: {filme['titulo']} ({filme.get('ano', 'N/A')}) | Origem: {filme.get('nacionalidade', 'N/A')}")
-    else:
-        print("[curadoria] Nenhum filme disponível para sugestão.")
+    filme = gerar_curadoria(genero="acao", epoca="qualquer", estilo="lado_b")
+    print(filme['titulo'] if filme else "Sem resultados")
