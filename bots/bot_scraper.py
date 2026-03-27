@@ -45,34 +45,34 @@ PERFIS = {
     "terror_underground": {
         "genero_id": 27,
         "genero_nome": "Terror",
-        "nota_minima": 6.5,
-        "votos_minimos": 100,
-        "votos_maximos": 4000,
-        "descricao": "Terror pouco conhecido, bem avaliado pela crítica",
+        "nota_minima": 7.0,      # Terror 7.0+ com muitos votos é garantia de qualidade (ex: A24)
+        "votos_minimos": 800,    # Elimina o terror amador/trash
+        "votos_maximos": 6000,   # Corta os mega sucessos como Invocação do Mal
+        "descricao": "Terror aclamado pela crítica e prestigiado",
     },
     "drama_europeu": {
         "genero_id": 18,
         "genero_nome": "Drama",
-        "nota_minima": 6.5,
-        "votos_minimos": 100,
-        "votos_maximos": 4000,
-        "descricao": "Drama cult e pouco famoso",
+        "nota_minima": 7.6,      # Régua altíssima (nível festival)
+        "votos_minimos": 1000,
+        "votos_maximos": 7000,
+        "descricao": "Drama cult com status de obra-prima",
     },
     "scifi_cult": {
         "genero_id": 878,
         "genero_nome": "Ficção Científica",
-        "nota_minima": 6.5,
-        "votos_minimos": 100,
-        "votos_maximos": 4000,
-        "descricao": "Sci-fi cult e pouco mainstream",
+        "nota_minima": 7.4,
+        "votos_minimos": 1000,
+        "votos_maximos": 7000,
+        "descricao": "Sci-fi inteligente, cultuado e aclamado",
     },
     "comedia_indie": {
         "genero_id": 35,
         "genero_nome": "Comédia",
-        "nota_minima": 6.5,
-        "votos_minimos": 100,
-        "votos_maximos": 4000,
-        "descricao": "Comédia independente e pouco conhecida",
+        "nota_minima": 7.3,
+        "votos_minimos": 800,
+        "votos_maximos": 5000,
+        "descricao": "Comédia independente brilhante e fora do radar",
     },
 }
 
@@ -214,7 +214,7 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            headless=False,  # headless=False para demonstração — True no Docker
+            headless=True,  # headless=False para demonstração — True no Docker
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         page = browser.new_page()
